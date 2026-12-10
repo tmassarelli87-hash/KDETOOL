@@ -193,11 +193,12 @@ not a model for live-desktop safety.
 Another VM-only experiment marks a newly created panel and removes it by
 marker without replacing the desktop configuration. It refuses to remove
 anything if the marker is missing or belongs to multiple panels, and addresses
-the identified Plasma D-Bus owner. This is not an automatic rollback: a crash
+the identified Plasma D-Bus owner. It first compares the expected panel ID,
+represented panel properties, widget IDs, saved order and represented widget
+configuration in the same Plasma script as removal. This is not an automatic rollback: a crash
 before the marker is written can leave a panel behind, a changed or copied
-marker can prevent or misdirect identification, and it does not detect edits
-to the marked panel or recover widget side effects. It is not exposed for the
-real desktop.
+marker can prevent or misdirect identification, and unrepresented edits or
+widget side effects are not covered. It is not exposed for the real desktop.
 The VM test suite also installs an explicitly digest-approved test widget with
 `kpackagetool6` into a separate private package root outside Plasma's search
 path. That root is published only after all installations succeed. An internal

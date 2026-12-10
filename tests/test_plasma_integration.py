@@ -134,13 +134,44 @@ with open(root / "desktop.log", "w+") as log:
         match = re.search(r"P2S2_IMPORT:(\{[^\n]*\})", result.stdout)
         if result.returncode or not match:
             raise RuntimeError("marked import failed: " + result.stdout + result.stderr)
-        marked_id = json.loads(match.group(1))["panel_id"]
+        marked_payload = json.loads(match.group(1))
+        marked_id = marked_payload["panel_id"]
+        recovery_args = {
+            "panel_id": marked_id, "screen": 0, "panel": manifest["panel"],
+            "widgets": manifest["widgets"], "widget_ids": marked_payload["widget_ids"],
+        }
+        marked_verify = build_content_verification_script(**recovery_args)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            verified = subprocess.run(base + [marked_verify], capture_output=True, text=True, timeout=30)
+            if verified.returncode == 0 and "P2S2_CONTENT_VERIFIED:" in verified.stdout:
+                break
+            time.sleep(.5)
+        else:
+            raise RuntimeError("marked panel did not reach expected state: " + verified.stdout)
         try:
-            remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), "f" * 32)
+            remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), "f" * 32, **recovery_args)
         except InspectionError:
             pass
         else:
             raise RuntimeError("missing marker did not prevent removal")
+        alter = ('var p=panelById(' + str(marked_id) +
+                 '); p.location="top"; print("P2S2_EDITED");')
+        changed = subprocess.run(base + [alter], capture_output=True, text=True, timeout=30)
+        if changed.returncode or "P2S2_EDITED" not in changed.stdout:
+            raise RuntimeError("could not edit marked panel")
+        try:
+            remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), transaction_marker, **recovery_args)
+        except InspectionError:
+            pass
+        else:
+            raise RuntimeError("changed panel did not prevent removal")
+        restore = ('var p=panelById(' + str(marked_id) +
+                   '); if (!p) throw Error("changed panel was removed");'
+                   'p.location="bottom"; print("P2S2_EDIT_REVERTED");')
+        changed = subprocess.run(base + [restore], capture_output=True, text=True, timeout=30)
+        if changed.returncode or "P2S2_EDIT_REVERTED" not in changed.stdout:
+            raise RuntimeError("could not restore marked panel after edit")
         set_duplicate = (
             'var p=panelById(' + str(panel_id) + '); p.currentConfigGroup=["P2S2_Transaction"];'
             'p.writeConfig("marker","' + transaction_marker + '"); print("P2S2_DUPLICATE_SET");'
@@ -149,7 +180,7 @@ with open(root / "desktop.log", "w+") as log:
         if result.returncode or "P2S2_DUPLICATE_SET" not in result.stdout:
             raise RuntimeError("could not set duplicate marker")
         try:
-            remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), transaction_marker)
+            remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), transaction_marker, **recovery_args)
         except InspectionError:
             pass
         else:
@@ -163,7 +194,7 @@ with open(root / "desktop.log", "w+") as log:
         result = subprocess.run(base + [clear_duplicate], capture_output=True, text=True, timeout=30)
         if result.returncode or "P2S2_DUPLICATE_CLEARED" not in result.stdout:
             raise RuntimeError("duplicate marker recovery verification failed: " + result.stdout)
-        removed_id = remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), transaction_marker)
+        removed_id = remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), transaction_marker, **recovery_args)
         if removed_id != marked_id:
             raise RuntimeError("marked recovery returned the wrong panel ID")
         result = subprocess.run(base + [

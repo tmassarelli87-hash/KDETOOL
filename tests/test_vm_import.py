@@ -24,19 +24,26 @@ class VMImportTests(unittest.TestCase):
         context = Mock()
         context.__enter__ = Mock(return_value=Mock(owner=":1.123"))
         context.__exit__ = Mock(return_value=False)
+        expected = {
+            "panel_id": 5, "screen": 0, "panel": {"location": "bottom"},
+            "widgets": [], "widget_ids": [],
+        }
         with patch("p2s2.vm_panel_recovery._require_vm"), \
              patch("p2s2.vm_panel_recovery.PinnedPlasmaShell.open_current", return_value=context), \
              patch("p2s2.vm_panel_recovery.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess(
                 [], 0, 'P2S2_MARKED_PANEL_REMOVED:{"panel_id":5}\n', "",
             )
-            self.assertEqual(remove_vm_marked_panel(Path("/config"), "a" * 32), 5)
+            self.assertEqual(remove_vm_marked_panel(Path("/config"), "a" * 32, **expected), 5)
             self.assertEqual(run.call_args.args[0][1], ":1.123")
             run.return_value = subprocess.CompletedProcess([], 0, "Error: Expected exactly one marked panel", "")
             with self.assertRaisesRegex(InspectionError, "exactly one"):
-                remove_vm_marked_panel(Path("/config"), "a" * 32)
+                remove_vm_marked_panel(Path("/config"), "a" * 32, **expected)
+            run.return_value = subprocess.CompletedProcess([], 0, 'P2S2_MARKED_PANEL_REMOVED:{"panel_id":6}', "")
+            with self.assertRaisesRegex(InspectionError, "response"):
+                remove_vm_marked_panel(Path("/config"), "a" * 32, **expected)
             with self.assertRaisesRegex(InspectionError, "invalid transaction marker"):
-                remove_vm_marked_panel(Path("/config"), "bad")
+                remove_vm_marked_panel(Path("/config"), "bad", **expected)
 
     def test_requires_approval_even_for_omitted_widgets(self):
         with patch("p2s2.vm_import._require_vm"), \

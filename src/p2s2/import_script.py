@@ -196,7 +196,7 @@ def build_verification_script(panel_id: int, screen: int, plugin_ids: list[str])
 
 def build_content_verification_script(
     panel_id: int, screen: int, panel: dict[str, Any],
-    widgets: list[dict[str, Any]], widget_ids: list[int],
+    widgets: list[dict[str, Any]], widget_ids: list[int], *, report: bool = True,
 ) -> str:
     if type(panel_id) is not int or panel_id < 0 or type(screen) is not int or screen < 0:
         raise InspectionError("invalid panel or screen ID")
@@ -272,6 +272,6 @@ def build_content_verification_script(
         if (!widget || widget.type !== item.plugin_id) throw new Error("Widget type mismatch");
         verifyGroup(widget, item.config, []);
     });
-    print("P2S2_CONTENT_VERIFIED:" + JSON.stringify({panel_id:panel.id,screen:panel.screen}));
+    if (REPORT) print("P2S2_CONTENT_VERIFIED:" + JSON.stringify({panel_id:panel.id,screen:panel.screen}));
 })();
-""".replace("DATA", data, 1)
+""".replace("REPORT", "true" if report else "false", 1).replace("DATA", data, 1)

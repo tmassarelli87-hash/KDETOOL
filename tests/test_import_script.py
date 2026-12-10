@@ -131,6 +131,17 @@ class ImportScriptTests(unittest.TestCase):
                 build_import_script(manifest(), [0], screen=0, width=100, height=800,
                                     transaction_marker=marker)
 
+    def test_silent_verification_preserves_config_containing_placeholder_text(self):
+        item = manifest()
+        item["widgets"][0]["config"] = {"General": {"text": "REPORT"}}
+        script = build_content_verification_script(
+            42, 0, item["panel"], [item["widgets"][0]], [10], report=False,
+        )
+        line = next(line for line in script.splitlines() if "var data = JSON.parse(" in line)
+        payload = json.loads(json.loads(line.split("JSON.parse(", 1)[1][:-2]))
+        self.assertEqual(payload["widgets"][0]["config"]["General"]["text"], "REPORT")
+        self.assertIn("if (false) print", script)
+
 
 if __name__ == "__main__":
     unittest.main()
