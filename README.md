@@ -74,8 +74,10 @@ signature is verified.
 To validate the current VM import planner's inputs without modifying Plasma,
 add `--check-import --screen 0` to `inspect` and explicitly approve every
 widget with `--approve-widget`. This validates supported settings, installed
-dependencies and the generated plan, but does not check the actual screen,
-authorize an import or establish that desktop recovery is safe.
+dependencies and the generated plan. Add `--live-screen-check` to also compare
+the proposed screen dimensions and planned widget types with the running
+Plasma session. That observation can become stale; neither check authorizes an
+import or establishes that desktop recovery is safe.
 
 Experimental private configuration capture and integrity verification:
 

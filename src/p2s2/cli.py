@@ -16,7 +16,7 @@ from .exporter import ExportError, export_archive
 from .import_script import validate_import_plan
 from .inspect import InspectionError, inspect_manifest, read_manifest
 from .package_audit import audit_widget_packages
-from .preflight import PreflightError, inspect_plasma_service
+from .preflight import PreflightError, inspect_live_screen, inspect_plasma_service
 from .snapshot import SnapshotError, compare_snapshot, create_snapshot, extract_snapshot, verify_snapshot
 from .watchdog import start_recovery_watchdog
 
@@ -74,6 +74,8 @@ def _parser() -> argparse.ArgumentParser:
                          help="validate the VM import plan without modifying Plasma")
     inspect.add_argument("--screen", type=int,
                          help="proposed target screen for --check-import")
+    inspect.add_argument("--live-screen-check", action="store_true",
+                         help="also read the target screen and widget types from running Plasma")
     snapshot = subparsers.add_parser("snapshot", help="capture Plasma config without changing it")
     snapshot.add_argument("--config-dir", type=Path, default=Path(os.environ.get(
         "XDG_CONFIG_HOME", Path.home() / ".config"
@@ -242,16 +244,29 @@ def main(argv: list[str] | None = None) -> int:
                     "screen": args.screen,
                     "result": "plan_validated",
                     "warning": (
-                        "Read-only validation only; screen geometry, recovery and desktop "
-                        "safety were not verified. No import is authorized."
+                        "Read-only validation only; "
+                        + ("" if args.live_screen_check else "screen geometry, ")
+                        + "recovery and desktop safety were not verified. No import is authorized."
                     ),
                 }
+                if args.live_screen_check:
+                    orders = set(report["layout"]["planned_widget_orders"])
+                    plugins = {
+                        widget["plugin_id"] for widget in manifest["widgets"]
+                        if widget["order"] in orders
+                    }
+                    config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+                    report["live_screen_check"] = inspect_live_screen(
+                        config_dir, args.screen, args.target_width, args.target_height, plugins,
+                    )
             elif args.screen is not None:
                 raise InspectionError("--screen requires --check-import")
+            elif args.live_screen_check:
+                raise InspectionError("--live-screen-check requires --check-import")
             for dependency in report["dependencies"]:
                 if dependency["plugin_id"] in audited:
                     dependency["local_package"] = audited[dependency["plugin_id"]]
-        except InspectionError as exc:
+        except (InspectionError, PreflightError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         print(json.dumps(report, indent=2, ensure_ascii=False))

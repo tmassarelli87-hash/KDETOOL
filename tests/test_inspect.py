@@ -257,10 +257,31 @@ class InspectTests(unittest.TestCase):
                     (["--check-import"], "requires --screen"),
                     (["--screen", "0"], "requires --check-import"),
                     (["--check-import", "--screen", "0"], "approval is required"),
+                    (["--live-screen-check"], "requires --check-import"),
                 ):
                     with self.subTest(extra=extra), redirect_stderr(StringIO()) as errors:
                         self.assertEqual(main(args + extra), 1)
                     self.assertIn(message, errors.getvalue())
+
+    def test_cli_live_screen_check_uses_only_planned_widgets(self):
+        from p2s2.cli import main
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "panel.zip"
+            self.write_archive(path, json.dumps(manifest(10, 200)))
+            args = ["inspect", str(path), "--target-width", "100", "--target-height", "100",
+                    "--check-import", "--screen", "0", "--live-screen-check",
+                    "--approve-widget", "example.widget0", "--approve-widget", "example.widget1"]
+            with patch("p2s2.inspect.installed_plugins", return_value={
+                "example.widget0": True, "example.widget1": True,
+            }), patch("p2s2.cli.inspect_live_screen", return_value={"screen": 0}) as live:
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(args), 0)
+                self.assertEqual(json.loads(output.getvalue())["live_screen_check"]["screen"], 0)
+                self.assertEqual(live.call_args.args[-1], {"example.widget0"})
 
     def test_cli_accepts_vertical_height_hints(self):
         from p2s2.cli import main

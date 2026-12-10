@@ -15,6 +15,7 @@ from p2s2.import_script import (
     build_content_verification_script, build_import_script, build_verification_script,
 )
 from p2s2.plasma_process import PinnedPlasmaShell
+from p2s2.preflight import PreflightError, inspect_live_screen
 from p2s2.restore import prepare_restore, resume_restore
 from p2s2.snapshot import compare_snapshot, create_snapshot
 from p2s2.vm_import import start_vm_import
@@ -85,6 +86,24 @@ with open(root / "desktop.log", "w+") as log:
         if not match:
             raise RuntimeError("cannot read virtual screen geometry: " + probe.stdout)
         geometry = json.loads(match.group(1))
+        observed = inspect_live_screen(
+            Path(os.environ["XDG_CONFIG_HOME"]), 0, geometry["w"], geometry["h"],
+            {"org.kde.plasma.digitalclock"},
+        )
+        if (observed["width"], observed["height"]) != (geometry["w"], geometry["h"]):
+            raise RuntimeError("live screen observation does not match Plasma")
+        for screen, width, plugins in (
+            (0, geometry["w"] + 1, {"org.kde.plasma.digitalclock"}),
+            (0, geometry["w"], {"example.nonexistent.widget"}),
+            (999, geometry["w"], {"org.kde.plasma.digitalclock"}),
+        ):
+            try:
+                inspect_live_screen(Path(os.environ["XDG_CONFIG_HOME"]), screen, width,
+                                    geometry["h"], plugins)
+            except PreflightError:
+                pass
+            else:
+                raise RuntimeError("live screen check accepted invalid inputs")
         value = '"; print("INJECTED"); //'
         manifest = {
             "schema_version": "1.0",

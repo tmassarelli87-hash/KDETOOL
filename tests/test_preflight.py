@@ -5,9 +5,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from p2s2.preflight import PreflightError, inspect_plasma_service
+from p2s2.preflight import PreflightError, inspect_live_screen, inspect_plasma_service
 
 
 def response(*, state="active", pid="123", group="/user.slice/plasma", kill="control-group"):
@@ -28,6 +28,35 @@ class PreflightTests(unittest.TestCase):
         child = self.group / "child"
         child.mkdir()
         (child / "cgroup.procs").write_text("789\n")
+
+    def test_live_screen_check_rejects_mismatch_and_changed_session(self):
+        context = Mock()
+        context.__enter__ = Mock(return_value=Mock(owner=":1.9", fd=23))
+        context.__exit__ = Mock(return_value=False)
+        with patch("p2s2.preflight.PinnedPlasmaShell.open_current", return_value=context), \
+             patch("p2s2.preflight._owner", return_value=":1.9") as owner, \
+             patch("p2s2.preflight.select.select", return_value=([], [], [])), \
+             patch("p2s2.preflight.subprocess.run") as run:
+            data = {"available": True, "width": 100, "height": 80, "missing_plugins": []}
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, "P2S2_SCREEN_CHECK:" + json.dumps(data), "",
+            )
+            result = inspect_live_screen(self.root, 0, 100, 80, {"example.widget"})
+            self.assertEqual((result["width"], result["height"]), (100, 80))
+            self.assertEqual(run.call_args.args[0][1], ":1.9")
+            for change in (
+                {"available": False}, {"width": 101}, {"height": True},
+                {"missing_plugins": ["example.widget"]}, {"missing_plugins": [{}]},
+            ):
+                with self.subTest(change=change):
+                    run.return_value = subprocess.CompletedProcess(
+                        [], 0, "P2S2_SCREEN_CHECK:" + json.dumps({**data, **change}), "",
+                    )
+                    with self.assertRaises(PreflightError):
+                        inspect_live_screen(self.root, 0, 100, 80, {"example.widget"})
+            owner.return_value = ":1.10"
+            with self.assertRaisesRegex(PreflightError, "changed"):
+                inspect_live_screen(self.root, 0, 100, 80, {"example.widget"})
 
     @patch("p2s2.preflight.subprocess.run")
     def test_detects_other_processes_without_stopping_service(self, run):
