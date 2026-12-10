@@ -119,6 +119,18 @@ class ImportScriptTests(unittest.TestCase):
         with self.assertRaisesRegex(InspectionError, "empty widget configuration"):
             build_import_script(item, [0], screen=0, width=100, height=800)
 
+    def test_transaction_marker_is_validated_and_encoded(self):
+        script = build_import_script(
+            manifest(), [0], screen=0, width=100, height=800, transaction_marker="a" * 32,
+        )
+        line = next(line for line in script.splitlines() if "var data = JSON.parse(" in line)
+        payload = json.loads(json.loads(line.split("JSON.parse(", 1)[1][:-2]))
+        self.assertEqual(payload["marker"], "a" * 32)
+        for marker in ('";bad()', "A" * 32, "a" * 31, 123):
+            with self.subTest(marker=marker), self.assertRaisesRegex(InspectionError, "marker"):
+                build_import_script(manifest(), [0], screen=0, width=100, height=800,
+                                    transaction_marker=marker)
+
 
 if __name__ == "__main__":
     unittest.main()

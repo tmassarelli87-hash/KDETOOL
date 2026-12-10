@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .inspect import InspectionError, apply_size_hints, valid_plugin_id
@@ -48,8 +49,14 @@ def build_import_script(
     height: int,
     width_hints: dict[int, int] | None = None,
     height_hints: dict[int, int] | None = None,
+    transaction_marker: str | None = None,
 ) -> str:
     manifest = apply_size_hints(manifest, width_hints, height_hints)
+    if transaction_marker is not None and (
+        not isinstance(transaction_marker, str)
+        or re.fullmatch(r"[0-9a-f]{32}", transaction_marker) is None
+    ):
+        raise InspectionError("invalid transaction marker")
     if any(type(value) is not int for value in (screen, width, height)):
         raise InspectionError("screen and target dimensions must be integers")
     if screen < 0 or width <= 0 or height <= 0:
@@ -96,7 +103,7 @@ def build_import_script(
     for widget in selected:
         _validate_config(widget.get("config", {}))
     payload = {
-        "screen": screen, "width": width, "height": height,
+        "screen": screen, "width": width, "height": height, "marker": transaction_marker,
         "panel": {
             "location": location, "alignment": alignment, "length_mode": length_mode,
             "opacity": opacity, "floating": floating, "thickness": thickness,
@@ -122,6 +129,12 @@ def build_import_script(
     var widgetIds = [];
     try {
         panel = new Panel();
+        if (data.marker !== null) {
+            panel.currentConfigGroup = ["P2S2_Transaction"];
+            panel.writeConfig("marker", data.marker);
+            if (panel.readConfig("marker", "") !== data.marker)
+                throw new Error("Cannot mark imported panel");
+        }
         panel.screen = data.screen;
         panel.location = data.panel.location;
         if (data.panel.alignment !== "unknown") panel.alignment = data.panel.alignment;

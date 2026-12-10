@@ -190,6 +190,14 @@ An independent VM-only snapshot watchdog attempts to restart the shell if the
 controller fails or times out. This does not exclude other writers, prevent a
 concurrent restart, or handle failure of the snapshot watchdog itself, and is
 not a model for live-desktop safety.
+Another VM-only experiment marks a newly created panel and removes it by
+marker without replacing the desktop configuration. It refuses to remove
+anything if the marker is missing or belongs to multiple panels, and addresses
+the identified Plasma D-Bus owner. This is not an automatic rollback: a crash
+before the marker is written can leave a panel behind, a changed or copied
+marker can prevent or misdirect identification, and it does not detect edits
+to the marked panel or recover widget side effects. It is not exposed for the
+real desktop.
 The VM test suite also installs an explicitly digest-approved test widget with
 `kpackagetool6` into a separate private package root outside Plasma's search
 path. That root is published only after all installations succeed. An internal
