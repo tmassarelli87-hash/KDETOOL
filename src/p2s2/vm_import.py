@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .import_script import build_content_verification_script, build_import_script
+from .import_script import build_content_verification_script, validate_import_plan
 from .inspect import InspectionError, inspect_manifest
 from .restore import prepare_restore
 from .snapshot import SnapshotError, compare_snapshot
@@ -55,14 +55,9 @@ def start_vm_import(
         manifest, width, height, width_hints=width_hints, height_hints=height_hints,
         approved_plugins=approved_plugins,
     )
-    dependencies = report["dependencies"]
-    if any(item["approval"] != "approved" for item in dependencies):
-        raise InspectionError("explicit approval is required for every widget")
-    if any(item["status"] != "installed" for item in dependencies):
-        raise InspectionError("all widgets must already be installed in the VM")
     orders = report["layout"]["planned_widget_orders"]
-    script = build_import_script(
-        manifest, orders, screen=screen, width=width, height=height,
+    script = validate_import_plan(
+        manifest, report, screen=screen, width=width, height=height,
         width_hints=width_hints, height_hints=height_hints,
     )
     if any(value != "unchanged" for value in

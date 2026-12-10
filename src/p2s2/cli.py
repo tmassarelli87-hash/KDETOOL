@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 from .exporter import ExportError, export_archive
+from .import_script import validate_import_plan
 from .inspect import InspectionError, inspect_manifest, read_manifest
 from .package_audit import audit_widget_packages
 from .preflight import PreflightError, inspect_plasma_service
@@ -69,6 +70,10 @@ def _parser() -> argparse.ArgumentParser:
     inspect.add_argument("--widget-package", type=_widget_package, action="append", default=[],
                          metavar="PLUGIN_ID=PATH",
                          help="audit a local widget archive without installing it")
+    inspect.add_argument("--check-import", action="store_true",
+                         help="validate the VM import plan without modifying Plasma")
+    inspect.add_argument("--screen", type=int,
+                         help="proposed target screen for --check-import")
     snapshot = subparsers.add_parser("snapshot", help="capture Plasma config without changing it")
     snapshot.add_argument("--config-dir", type=Path, default=Path(os.environ.get(
         "XDG_CONFIG_HOME", Path.home() / ".config"
@@ -226,6 +231,23 @@ def main(argv: list[str] | None = None) -> int:
                 manifest, args.target_width, args.target_height,
                 width_hints=hints, height_hints=heights, approved_plugins=approvals,
             )
+            if args.check_import:
+                if args.screen is None:
+                    raise InspectionError("--check-import requires --screen")
+                validate_import_plan(
+                    manifest, report, screen=args.screen, width=args.target_width,
+                    height=args.target_height, width_hints=hints, height_hints=heights,
+                )
+                report["import_validation"] = {
+                    "screen": args.screen,
+                    "result": "plan_validated",
+                    "warning": (
+                        "Read-only validation only; screen geometry, recovery and desktop "
+                        "safety were not verified. No import is authorized."
+                    ),
+                }
+            elif args.screen is not None:
+                raise InspectionError("--screen requires --check-import")
             for dependency in report["dependencies"]:
                 if dependency["plugin_id"] in audited:
                     dependency["local_package"] = audited[dependency["plugin_id"]]

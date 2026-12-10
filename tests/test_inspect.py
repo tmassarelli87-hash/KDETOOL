@@ -215,6 +215,53 @@ class InspectTests(unittest.TestCase):
                     self.assertEqual(main(args + ["--approve-widget", "example.widget0"]), 1)
                 self.assertIn("duplicate widget approval", errors.getvalue())
 
+    def test_cli_checks_import_plan_without_changing_plasma(self):
+        from p2s2.cli import main
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "panel.zip"
+            source = manifest(10)
+            self.write_archive(path, json.dumps(source))
+            args = ["inspect", str(path), "--target-width", "100", "--target-height", "100",
+                    "--check-import", "--screen", "0", "--approve-widget", "example.widget0"]
+            with patch("p2s2.inspect.installed_plugins",
+                       return_value={"example.widget0": True}), \
+                 patch("p2s2.vm_import._evaluate") as evaluate:
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(args), 0)
+                result = json.loads(output.getvalue())["import_validation"]
+                self.assertEqual(result["result"], "plan_validated")
+                self.assertIn("No import is authorized", result["warning"])
+                evaluate.assert_not_called()
+                source["panel"]["length_mode"] = "custom"
+                self.write_archive(path, json.dumps(source))
+                with redirect_stderr(StringIO()) as errors:
+                    self.assertEqual(main(args), 1)
+                self.assertIn("custom panel length", errors.getvalue())
+
+    def test_cli_import_check_requires_approval_and_screen(self):
+        from p2s2.cli import main
+        from contextlib import redirect_stderr
+        from io import StringIO
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "panel.zip"
+            self.write_archive(path, json.dumps(manifest(10)))
+            args = ["inspect", str(path), "--target-width", "100", "--target-height", "100"]
+            with patch("p2s2.inspect.installed_plugins",
+                       return_value={"example.widget0": True}):
+                for extra, message in (
+                    (["--check-import"], "requires --screen"),
+                    (["--screen", "0"], "requires --check-import"),
+                    (["--check-import", "--screen", "0"], "approval is required"),
+                ):
+                    with self.subTest(extra=extra), redirect_stderr(StringIO()) as errors:
+                        self.assertEqual(main(args + extra), 1)
+                    self.assertIn(message, errors.getvalue())
+
     def test_cli_accepts_vertical_height_hints(self):
         from p2s2.cli import main
         from contextlib import redirect_stdout

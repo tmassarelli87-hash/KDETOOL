@@ -8,6 +8,23 @@ from typing import Any
 from .inspect import InspectionError, apply_size_hints, valid_plugin_id
 
 
+def validate_import_plan(
+    manifest: dict[str, Any], report: dict[str, Any], *, screen: int, width: int, height: int,
+    width_hints: dict[int, int] | None = None,
+    height_hints: dict[int, int] | None = None,
+) -> str:
+    """Build the VM import script after checking its read-only plan."""
+    dependencies = report["dependencies"]
+    if any(item["approval"] != "approved" for item in dependencies):
+        raise InspectionError("explicit approval is required for every widget")
+    if any(item["status"] != "installed" for item in dependencies):
+        raise InspectionError("all widgets must already be installed")
+    return build_import_script(
+        manifest, report["layout"]["planned_widget_orders"], screen=screen, width=width,
+        height=height, width_hints=width_hints, height_hints=height_hints,
+    )
+
+
 def _validate_config(value: Any, depth: int = 0) -> None:
     if not isinstance(value, dict) or depth > 64:
         raise InspectionError("widget configuration must contain nested groups and string values")

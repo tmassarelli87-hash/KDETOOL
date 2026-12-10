@@ -71,6 +71,12 @@ archive safety check: it does not verify every file's contents or installation
 behavior. Neither a matching ID nor a digest establishes package trust, and no
 signature is verified.
 
+To validate the current VM import planner's inputs without modifying Plasma,
+add `--check-import --screen 0` to `inspect` and explicitly approve every
+widget with `--approve-widget`. This validates supported settings, installed
+dependencies and the generated plan, but does not check the actual screen,
+authorize an import or establish that desktop recovery is safe.
+
 Experimental private configuration capture and integrity verification:
 
 ```sh
