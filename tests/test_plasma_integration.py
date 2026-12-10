@@ -213,9 +213,48 @@ with open(root / "desktop.log", "w+") as log:
         result = subprocess.run(base + [clear_duplicate], capture_output=True, text=True, timeout=30)
         if result.returncode or "P2S2_DUPLICATE_CLEARED" not in result.stdout:
             raise RuntimeError("duplicate marker recovery verification failed: " + result.stdout)
-        removed_id = remove_vm_marked_panel(Path(os.environ["XDG_CONFIG_HOME"]), transaction_marker, **recovery_args)
-        if removed_id != marked_id:
-            raise RuntimeError("marked recovery returned the wrong panel ID")
+        controller_script = r"""
+import json, sys, time
+from pathlib import Path
+from p2s2.vm_panel_watchdog import start_vm_panel_watchdog
+payload = json.load(sys.stdin)
+guard, receipt = start_vm_panel_watchdog(
+    Path(sys.argv[1]), Path(sys.argv[2]), payload["marker"],
+    timeout=30, **payload["recovery_args"]
+)
+print("READY " + str(guard.log_path), flush=True)
+time.sleep(60)
+"""
+        controller = subprocess.Popen(
+            [sys.executable, "-c", controller_script, str(root / "panel-watchdog-state"),
+             os.environ["XDG_CONFIG_HOME"]],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            json.dump({"marker": transaction_marker, "recovery_args": recovery_args}, controller.stdin)
+            controller.stdin.close()
+            controller.stdin = None
+            ready, _, _ = select.select([controller.stdout], [], [], 40)
+            response = controller.stdout.readline().strip() if ready else ""
+            if not response.startswith("READY "):
+                raise RuntimeError("marked-panel controller did not arm: " + response)
+            guard_log = Path(response.removeprefix("READY "))
+            controller.kill()
+            controller.communicate(timeout=10)
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                status = guard_log.read_text()
+                if "VM panel watchdog error:" in status:
+                    raise RuntimeError("marked-panel watchdog failed: " + status)
+                if f"VM marked panel {marked_id} removed." in status:
+                    break
+                time.sleep(.25)
+            else:
+                raise RuntimeError("marked-panel watchdog did not recover after controller death")
+        finally:
+            if controller.poll() is None:
+                controller.kill()
+                controller.communicate(timeout=10)
         result = subprocess.run(base + [
             'if (!panelById(' + str(panel_id) + ') || panelById(' + str(marked_id) +
             ')) throw Error("incorrect recovery"); print("P2S2_RECOVERY_VERIFIED");'

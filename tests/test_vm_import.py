@@ -1,5 +1,7 @@
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -7,6 +9,8 @@ from unittest.mock import Mock, patch
 from p2s2.inspect import InspectionError
 from p2s2.vm_import import start_vm_import
 from p2s2.vm_panel_recovery import remove_vm_marked_panel
+from p2s2.vm_panel_watchdog import _read_receipt, main as panel_watchdog_main, start_vm_panel_watchdog
+from p2s2.snapshot import SnapshotError
 
 
 def manifest():
@@ -20,6 +24,53 @@ def manifest():
 
 
 class VMImportTests(unittest.TestCase):
+    def test_panel_watchdog_persists_private_receipt_and_reports_start_failure(self):
+        expected = {
+            "panel_id": 5, "screen": 0, "panel": {"location": "bottom"},
+            "widgets": [], "widget_ids": [], "timeout": 30,
+        }
+        with tempfile.TemporaryDirectory() as temp, \
+             patch("p2s2.vm_panel_watchdog._require_vm"), \
+             patch("p2s2.vm_panel_watchdog._start_watchdog", return_value=Mock()) as start:
+            root = Path(temp)
+            guard, receipt_id = start_vm_panel_watchdog(root, root, "a" * 32, **expected)
+            self.assertIs(guard, start.return_value)
+            receipt = root / f"panel-receipt-{receipt_id}.json"
+            self.assertEqual(os.stat(receipt).st_mode & 0o777, 0o600)
+            self.assertEqual(_read_receipt(root, receipt_id)["panel_id"], 5)
+            receipt.write_text('{"version":1,"version":1}')
+            with self.assertRaisesRegex(SnapshotError, "duplicate JSON"):
+                _read_receipt(root, receipt_id)
+            start.side_effect = SnapshotError("not ready")
+            with self.assertRaisesRegex(SnapshotError, "receipt may be present"):
+                start_vm_panel_watchdog(root, root, "b" * 32, **expected)
+
+    def test_panel_watchdog_confirm_and_recovery(self):
+        record = {"version": 1, "marker": "a" * 32, "panel_id": 5, "screen": 0,
+                  "panel": {"location": "bottom"}, "widgets": [], "widget_ids": []}
+        context = Mock()
+        context.__enter__ = Mock()
+        context.__exit__ = Mock(return_value=False)
+        with tempfile.TemporaryDirectory() as temp, \
+             patch("p2s2.vm_panel_watchdog._require_vm"), \
+             patch("p2s2.vm_panel_watchdog._read_receipt", return_value=record), \
+             patch("p2s2.vm_panel_watchdog.PinnedPlasmaShell.open_current", return_value=context), \
+             patch("p2s2.vm_panel_watchdog._wait_for_confirmation") as wait, \
+             patch("p2s2.vm_panel_watchdog.remove_vm_marked_panel", return_value=5) as remove:
+            record.update({"config_dir": temp})
+            args = ["--state-dir", "/state", "--config-dir", temp, "--receipt", "a" * 32,
+                    "--timeout", "30", "--control-fd", "3", "--ready-fd", "4"]
+            wait.return_value = True
+            self.assertEqual(panel_watchdog_main(args), 0)
+            remove.assert_not_called()
+            wait.return_value = False
+            self.assertEqual(panel_watchdog_main(args), 2)
+            self.assertEqual(remove.call_args.kwargs["panel_id"], 5)
+            remove.reset_mock()
+            record["config_dir"] = "/another-config"
+            self.assertEqual(panel_watchdog_main(args), 1)
+            remove.assert_not_called()
+
     def test_marked_panel_removal_requires_unambiguous_success(self):
         context = Mock()
         context.__enter__ = Mock(return_value=Mock(owner=":1.123"))
