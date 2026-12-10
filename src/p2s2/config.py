@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
+import subprocess
 
 
 class ConfigFormatError(ValueError):
@@ -45,6 +47,41 @@ class Config:
                 raise ConfigFormatError(f"{path}:{line_number}: empty key")
             groups[current][key] = value.strip()
 
+        return cls(groups)
+
+    @classmethod
+    def load_kconfig(cls, path: Path, helper: Path) -> Config:
+        try:
+            result = subprocess.run(
+                [str(helper.absolute()), str(path.absolute())],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+        except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
+            raise ConfigFormatError(f"cannot run KConfig helper: {exc}") from exc
+        if result.returncode:
+            raise ConfigFormatError(
+                f"KConfig helper failed (exit {result.returncode}): {result.stderr.strip()}"
+            )
+        try:
+            data = json.loads(result.stdout)
+        except json.JSONDecodeError as exc:
+            raise ConfigFormatError(f"invalid KConfig helper output: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("groups"), list):
+            raise ConfigFormatError("invalid KConfig helper output: missing groups")
+        groups: dict[tuple[str, ...], dict[str, str]] = {}
+        for item in data["groups"]:
+            if not isinstance(item, dict):
+                raise ConfigFormatError("invalid KConfig helper group")
+            group_path, entries = item.get("path"), item.get("entries")
+            if (not isinstance(group_path, list) or not group_path
+                    or not all(isinstance(part, str) and part for part in group_path)
+                    or not isinstance(entries, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str) for k, v in entries.items())):
+                raise ConfigFormatError("invalid KConfig helper group or entries")
+            key = tuple(group_path)
+            if key in groups:
+                raise ConfigFormatError("duplicate KConfig helper group")
+            groups[key] = entries
         return cls(groups)
 
     def get(self, group: tuple[str, ...], key: str, default: str = "") -> str:
