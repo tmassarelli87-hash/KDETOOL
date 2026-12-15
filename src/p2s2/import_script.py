@@ -80,18 +80,31 @@ def build_import_script(
     opacity = panel.get("opacity", "unknown")
     floating = panel.get("floating")
     thickness = panel.get("thickness")
+    min_length = panel.get("min_length")
+    max_length = panel.get("max_length")
+    offset = panel.get("offset")
     if alignment not in ("left", "center", "right", "unknown"):
         raise InspectionError("unsupported panel alignment")
     if length_mode not in ("fill", "fit_content", "custom", "unknown"):
         raise InspectionError("unsupported panel length mode")
-    if length_mode == "custom":
-        raise InspectionError("custom panel length cannot be restored without length bounds")
     if opacity not in ("adaptive", "opaque", "translucent", "unknown"):
         raise InspectionError("unsupported panel opacity")
     if floating is not None and type(floating) is not bool:
         raise InspectionError("invalid floating panel setting")
     if thickness is not None and (type(thickness) is not int or thickness <= 0):
         raise InspectionError("invalid panel thickness")
+    if min_length is not None and (type(min_length) is not int or min_length <= 0):
+        raise InspectionError("invalid panel minimum length")
+    if max_length is not None and (type(max_length) is not int or max_length <= 0):
+        raise InspectionError("invalid panel maximum length")
+    if offset is not None and type(offset) is not int:
+        raise InspectionError("invalid panel offset")
+    if (min_length is None) != (max_length is None):
+        raise InspectionError("panel minimum and maximum lengths must be supplied together")
+    if min_length is not None and max_length is not None and min_length > max_length:
+        raise InspectionError("panel minimum length exceeds maximum length")
+    if length_mode == "custom" and min_length is None:
+        raise InspectionError("custom panel length requires minimum and maximum lengths")
     selected = widgets[:len(planned_orders)]
     axis = "width" if location in ("top", "bottom") else "height"
     hint_key = f"min_{axis}_hint"
@@ -107,6 +120,7 @@ def build_import_script(
         "panel": {
             "location": location, "alignment": alignment, "length_mode": length_mode,
             "opacity": opacity, "floating": floating, "thickness": thickness,
+            "min_length": min_length, "max_length": max_length, "offset": offset,
         },
         "widgets": [
             {"plugin_id": widget["plugin_id"], "config": widget.get("config", {})}
@@ -143,6 +157,9 @@ def build_import_script(
         if (data.panel.opacity !== "unknown") panel.opacity = data.panel.opacity;
         if (data.panel.floating !== null) panel.floating = data.panel.floating;
         if (data.panel.thickness !== null) panel.height = data.panel.thickness;
+        if (data.panel.min_length !== null) panel.minimumLength = data.panel.min_length;
+        if (data.panel.max_length !== null) panel.maximumLength = data.panel.max_length;
+        if (data.panel.offset !== null) panel.offset = data.panel.offset;
         function writeGroup(widget, group, path) {
             Object.keys(group).forEach(function (key) {
                 var value = group[key];
@@ -219,18 +236,32 @@ def build_content_verification_script(
     opacity = panel.get("opacity", "unknown")
     floating = panel.get("floating")
     thickness = panel.get("thickness")
+    min_length = panel.get("min_length")
+    max_length = panel.get("max_length")
+    offset = panel.get("offset")
     if (location not in ("top", "bottom", "left", "right")
             or alignment not in ("left", "center", "right", "unknown")
-            or length not in ("fill", "fit_content", "unknown")
+            or length not in ("fill", "fit_content", "custom", "unknown")
             or opacity not in ("adaptive", "opaque", "translucent", "unknown")
             or (floating is not None and type(floating) is not bool)
             or (thickness is not None and (type(thickness) is not int or thickness <= 0))):
         raise InspectionError("invalid expected panel properties")
+    if (
+        (min_length is not None and (type(min_length) is not int or min_length <= 0))
+        or (max_length is not None and (type(max_length) is not int or max_length <= 0))
+        or (offset is not None and type(offset) is not int)
+        or ((min_length is None) != (max_length is None))
+        or (min_length is not None and max_length is not None and min_length > max_length)
+        or (length == "custom" and min_length is None)
+    ):
+        raise InspectionError("invalid expected panel geometry")
     payload = {
         "panel_id": panel_id, "screen": screen,
         "panel": {"location": location, "alignment": alignment,
                   "lengthMode": "fit" if length == "fit_content" else length,
-                  "opacity": opacity, "floating": floating, "height": thickness},
+                  "opacity": opacity, "floating": floating, "height": thickness,
+                  "minimumLength": min_length, "maximumLength": max_length,
+                  "offset": offset},
         "widgets": expected_widgets,
     }
     data = json.dumps(json.dumps(payload, ensure_ascii=True), ensure_ascii=True)

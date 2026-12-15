@@ -34,6 +34,9 @@ class ExporterTests(unittest.TestCase):
         self.assertEqual(manifest["panel"]["length_mode"], "fit_content")
         self.assertEqual(manifest["panel"]["thickness"], 44)
         self.assertTrue(manifest["panel"]["floating"])
+        self.assertEqual(manifest["panel"]["min_length"], 480)
+        self.assertEqual(manifest["panel"]["max_length"], 520)
+        self.assertEqual(manifest["panel"]["offset"], 12)
         self.assertEqual(manifest["widgets"][0]["source"], "unknown")
         self.assertIsNone(manifest["widgets"][0]["min_width_hint"])
         self.assertEqual(manifest["widgets"][1]["config"]["General"]["scriptPath"],
@@ -65,6 +68,21 @@ class ExporterTests(unittest.TestCase):
             manifest, _ = export_panel(FIXTURE, "10", plasma_shell_config=path)
         self.assertEqual(manifest["panel"]["length_mode"], "fill")
         self.assertFalse(manifest["panel"]["floating"])
+
+    def test_custom_length_requires_exported_bounds(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "plasmashellrc"
+            path.write_text(
+                "[PlasmaViews][Panel 10]\npanelLengthMode=2\n"
+                "[PlasmaViews][Panel 10][Defaults]\nminLength=400\nmaxLength=500\noffset=-20\n",
+                encoding="utf-8",
+            )
+            manifest, warnings = export_panel(FIXTURE, "10", plasma_shell_config=path)
+        self.assertEqual(manifest["panel"]["length_mode"], "custom")
+        self.assertEqual(manifest["panel"]["min_length"], 400)
+        self.assertEqual(manifest["panel"]["max_length"], 500)
+        self.assertEqual(manifest["panel"]["offset"], -20)
+        self.assertNotIn("custom length bounds", " ".join(warnings))
 
     def test_incomplete_view_reports_unavailable_properties(self):
         with tempfile.TemporaryDirectory() as temp_dir:

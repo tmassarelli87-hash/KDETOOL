@@ -13,6 +13,7 @@ def manifest():
         "panel": {
             "location": "bottom", "alignment": "center", "length_mode": "fit_content",
             "thickness": 40, "floating": True, "opacity": "adaptive",
+            "min_length": 480, "max_length": 520, "offset": 12,
         },
         "widgets": [
             {"order": 0, "plugin_id": "org.kde.plasma.digitalclock", "min_width_hint": 50,
@@ -65,7 +66,7 @@ class ImportScriptTests(unittest.TestCase):
             build_import_script(item, [0], screen=0, width=100, height=800, width_hints={0: 101})
 
     def test_rejects_unrestorable_panel_or_invalid_config(self):
-        for key, value in (("location", "unknown"), ("length_mode", "custom"),
+        for key, value in (("location", "unknown"),
                            ("floating", "true"), ("thickness", -1)):
             item = manifest()
             item["panel"][key] = value
@@ -74,6 +75,25 @@ class ImportScriptTests(unittest.TestCase):
         item = manifest()
         item["widgets"][0]["config"] = {"General": {"bad": 1}}
         with self.assertRaisesRegex(InspectionError, "strings"):
+            build_import_script(item, [0], screen=0, width=100, height=800)
+
+    def test_restores_custom_panel_geometry_and_rejects_incomplete_bounds(self):
+        item = manifest()
+        item["panel"]["length_mode"] = "custom"
+        script = build_import_script(item, [0], screen=0, width=100, height=800)
+        self.assertIn("panel.minimumLength = data.panel.min_length", script)
+        self.assertIn("panel.maximumLength = data.panel.max_length", script)
+        self.assertIn("panel.offset = data.panel.offset", script)
+        item["panel"]["max_length"] = None
+        with self.assertRaisesRegex(InspectionError, "supplied together"):
+            build_import_script(item, [0], screen=0, width=100, height=800)
+        item["panel"]["max_length"] = 520
+        item["panel"]["min_length"] = 521
+        with self.assertRaisesRegex(InspectionError, "exceeds"):
+            build_import_script(item, [0], screen=0, width=100, height=800)
+        item["panel"]["min_length"] = None
+        item["panel"]["max_length"] = None
+        with self.assertRaisesRegex(InspectionError, "requires"):
             build_import_script(item, [0], screen=0, width=100, height=800)
 
     def test_rejects_incomplete_exported_order(self):
@@ -109,6 +129,9 @@ class ImportScriptTests(unittest.TestCase):
         self.assertEqual(payload["widgets"][0]["id"], 10)
         self.assertEqual(payload["widgets"][0]["config"]["General"]["text"],
                          '"; print("INJECTED"); //')
+        self.assertEqual(payload["panel"]["minimumLength"], 480)
+        self.assertEqual(payload["panel"]["maximumLength"], 520)
+        self.assertEqual(payload["panel"]["offset"], 12)
         for ids in ([10], [10, 10], [10, -1]):
             with self.subTest(ids=ids), self.assertRaises(InspectionError):
                 build_content_verification_script(42, 0, item["panel"], item["widgets"], ids)

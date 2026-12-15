@@ -110,7 +110,8 @@ with open(root / "desktop.log", "w+") as log:
         manifest = {
             "schema_version": "1.0",
             "panel": {"location": "bottom", "alignment": "center", "length_mode": "fit_content",
-                      "thickness": 40, "floating": True, "opacity": "adaptive"},
+                      "thickness": 40, "floating": True, "opacity": "adaptive",
+                      "min_length": 480, "max_length": 520, "offset": 12},
             "widgets": [{"order": 0, "plugin_id": "org.kde.plasma.digitalclock",
                          "min_width_hint": 50, "config": {"General": {
                              "p2s2Test": value, "empty": "", "sentinel": "__P2S2_MISSING__",
@@ -139,11 +140,14 @@ with open(root / "desktop.log", "w+") as log:
             '); var w=p.widgets()[0]; w.currentConfigGroup=["General"];'
             'print("P2S2_DETAILS:"+JSON.stringify({location:p.location,alignment:p.alignment,'
             'lengthMode:p.lengthMode,opacity:p.opacity,floating:p.floating,height:p.height,'
+            'minimumLength:p.minimumLength,maximumLength:p.maximumLength,offset:p.offset,'
             'config:w.readConfig("p2s2Test","")}));'
         ], capture_output=True, text=True, timeout=30, check=True)
         match = re.search(r"P2S2_DETAILS:(\{[^\n]*\})", details.stdout)
         expected = {"location": "bottom", "alignment": "center", "lengthMode": "fit",
-                    "opacity": "adaptive", "floating": True, "height": 40, "config": value}
+                    "opacity": "adaptive", "floating": True, "height": 40,
+                    "minimumLength": 480, "maximumLength": 520, "offset": 12,
+                    "config": value}
         if not match or json.loads(match.group(1)) != expected:
             raise RuntimeError("panel properties or widget configuration did not round-trip: " + details.stdout)
         transaction_marker = "e" * 32

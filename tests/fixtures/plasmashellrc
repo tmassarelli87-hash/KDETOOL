@@ -5,4 +5,7 @@ panelLengthMode=1
 panelOpacity=0
 
 [PlasmaViews][Panel 10][Defaults]
+maxLength=520
+minLength=480
+offset=12
 thickness=44

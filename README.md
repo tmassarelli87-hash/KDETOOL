@@ -170,7 +170,8 @@ The internal VM import-plan generator supports these panel fields:
 | --- | --- |
 | Location | `top`, `bottom`, `left`, or `right`; a known value is required. |
 | Alignment | `left`, `center`, or `right`; `unknown` is left unchanged. |
-| Length | `fill` or `fit_content`; `custom` is rejected because its bounds are not captured. `unknown` is left unchanged. |
+| Length | `fill`, `fit_content`, or `custom`. Custom length requires restored minimum and maximum bounds. `unknown` is left unchanged. |
+| Length geometry | Optional positive minimum and maximum lengths, plus an optional signed offset; valid bounds are restored to avoid collapsing rounded panels to a circle. |
 | Opacity | `adaptive`, `opaque`, or `translucent`; `unknown` is left unchanged. |
 | Floating | Boolean; unknown is left unchanged. |
 | Thickness | Positive integer; unknown is left unchanged. |
@@ -178,8 +179,9 @@ The internal VM import-plan generator supports these panel fields:
 | Widget configuration | Nested groups with string values; empty nested groups and non-string values are rejected. |
 
 The integration test round-trips a bottom panel with center alignment, fit
-length, adaptive opacity, floating enabled, thickness 40, and represented
-widget configuration/order; it also checks a vertical panel. Other accepted
+length, adaptive opacity, floating enabled, thickness 40, length bounds and
+offset, and represented widget configuration/order; it also checks a vertical
+panel. Other accepted
 enum values are planner-tested but not all runtime-round-tripped. This is not a
 guarantee of identical appearance or complete restoration of unrepresented
 settings.

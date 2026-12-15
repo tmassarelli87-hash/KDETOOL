@@ -191,19 +191,32 @@ def export_panel(
         "thickness": thickness,
         "floating": {"0": False, "1": True}.get(view_values.get("floating", "")),
         "opacity": _opacity(view_values.get("panelOpacity")),
+        "min_length": _optional_int(default_values.get("minLength")),
+        "max_length": _optional_int(default_values.get("maxLength")),
+        "offset": _optional_int(default_values.get("offset")),
         "source_config": {
             key: value
             for key, value in view_values.items()
             if key in {"alignment", "panelLengthMode", "floating", "panelOpacity"}
         },
     }
-    if "thickness" in default_values:
-        panel["source_config"]["thickness"] = default_values["thickness"]
+    for key in ("thickness", "minLength", "maxLength", "offset"):
+        if key in default_values:
+            panel["source_config"][key] = default_values[key]
     if plasma_shell_config is not None:
         unknown = [
             key for key in ("alignment", "length_mode", "thickness", "floating", "opacity")
             if panel[key] is None or panel[key] == "unknown"
         ]
+        if (
+            panel["length_mode"] == "custom"
+            and (
+                panel["min_length"] is None
+                or panel["max_length"] is None
+                or panel["min_length"] > panel["max_length"]
+            )
+        ):
+            unknown.append("custom length bounds")
         if unknown:
             warnings.append("Panel view settings missing or unsupported: " + ", ".join(unknown))
 
