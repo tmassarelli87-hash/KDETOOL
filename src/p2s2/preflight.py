@@ -138,23 +138,30 @@ def inspect_plasma_service(*, cgroup_root: Path = Path("/sys/fs/cgroup")) -> dic
     if main_pid < 0:
         raise PreflightError("invalid Plasma service main PID")
     other_count = None
+    other_pids = None
     if fields["ActiveState"] == "active":
         if main_pid == 0:
             raise PreflightError("active Plasma service has no main PID")
         processes = _processes_in_cgroup(fields["ControlGroup"], cgroup_root)
         if main_pid not in processes:
             raise PreflightError("Plasma service changed during inspection; retry")
-        other_count = len(processes - {main_pid})
+        other_pids = sorted(processes - {main_pid})
+        other_count = len(other_pids)
+    warnings = []
+    if fields["KillMode"] in ("control-group", "mixed") and other_count:
+        warnings.append("Stopping this service may terminate other processes in its control group.")
+    warnings.append("Service state can change after this read-only check.")
+    if fields["Restart"] != "no":
+        warnings.append(
+            f"Plasma restart policy is {fields['Restart']}; a shell stopped outside systemd may restart."
+        )
+    warnings.append("This preflight does not synchronize Plasma or make restoration safe.")
     return {
         "service_state": fields["ActiveState"],
         "kill_mode": fields["KillMode"],
         "restart_policy": fields["Restart"],
         "other_processes_in_service": other_count,
+        "other_process_pids": other_pids,
         "safe_to_restore": False,
-        "warnings": [
-            "Stopping this service may terminate other processes in its control group."
-            if fields["KillMode"] in ("control-group", "mixed") and other_count
-            else "Service state can change after this read-only check.",
-            "This preflight does not synchronize Plasma or make restoration safe.",
-        ],
+        "warnings": warnings,
     }

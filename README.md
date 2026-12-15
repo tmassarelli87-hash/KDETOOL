@@ -112,8 +112,12 @@ snapshot directory. It does **not** restore Plasma or survive all failures,
 such as termination of the watchdog itself. Import, installation and automatic
 restoration are not implemented.
 The read-only `recovery-preflight` checks the user systemd service and cgroup
-for other processes that might be affected by stopping Plasma. It requires
-systemd and cgroup v2, and never stops processes or declares restoration safe.
+for other processes that might be affected by stopping Plasma, returning their
+PIDs as well as a count. It reports the service `Restart` policy and warns
+when stopping the shell outside systemd may trigger an automatic restart. It
+requires systemd and cgroup v2. This only inventories the service cgroup; it
+does not find every external configuration writer, stop processes, or declare
+restoration safe.
 
 **Prototype limitation:** `src/p2s2/config.py` parses only the simple group and
 `key=value` subset covered by the fixtures. It is not a complete KConfig
@@ -135,6 +139,50 @@ Config development packages. The native backend is opt-in; panel property mappin
 use Plasma 6.3's panel view settings in `plasmashellrc`; omitted or unrecognized
 settings remain unknown rather than being inferred from the panel location.
 Other Plasma versions still need validation before imports are implemented.
+
+## Compatibility and operation status
+
+| Target | Status |
+| --- | --- |
+| Debian 13 Trixie, Plasma Workspace `4:6.3.6-2` | Intended baseline; installed on the current host. The native helper and isolated Plasma VM integration test pass in a disposable KVM guest. |
+| Debian 13 Trixie, Plasma Workspace `4:6.3.6-2`, Raspberry Pi (`aarch64`) | Hardware target checked over SSH (2026-12-10); ordinary suite: 162 passed, 14 skipped. Source panel 3 is panel 50 on screen 0, moved to the top to avoid overlap with the original bottom panel; D-Bus verifies 9 widgets/order. Icon lacks its source-local asset and Weather reports cache/XHR issues, so those custom widgets are not yet visually validated. Netspeed needed a Pi-local metadata fix. Not a supported production import workflow. |
+| Other Debian or Plasma versions | Not yet validated. |
+
+The disposable guest used for validation ran Debian 13 Trixie with
+`plasma-workspace` `4:6.3.6-2` and `kwin-wayland` `4:6.3.6-1+deb13u1`
+(2026-12-10). The integration test exercises selected property/configuration
+round-trips and recovery paths; it does not establish safety against unrelated
+concurrent writers or verify every visual state.
+
+In that guest, all 162 tests passed with zero skips when run under Xvfb with the
+native-helper, GUI, and VM opt-ins enabled. A default run on the workspace host
+still skips tests whose prerequisites are intentionally absent there.
+
+Panel export, read-only archive inspection, package auditing, and import
+preflight are available without changing Plasma. Snapshot and recovery tools
+are experimental; panel import, package installation, and automatic rollback
+are not production operations. VM-only experiments must remain inside a
+disposable VM.
+
+The internal VM import-plan generator supports these panel fields:
+
+| Field | Accepted values and behavior |
+| --- | --- |
+| Location | `top`, `bottom`, `left`, or `right`; a known value is required. |
+| Alignment | `left`, `center`, or `right`; `unknown` is left unchanged. |
+| Length | `fill` or `fit_content`; `custom` is rejected because its bounds are not captured. `unknown` is left unchanged. |
+| Opacity | `adaptive`, `opaque`, or `translucent`; `unknown` is left unchanged. |
+| Floating | Boolean; unknown is left unchanged. |
+| Thickness | Positive integer; unknown is left unchanged. |
+| Widget order | Must be complete in the archive; only a fitting ordered prefix is created. |
+| Widget configuration | Nested groups with string values; empty nested groups and non-string values are rejected. |
+
+The integration test round-trips a bottom panel with center alignment, fit
+length, adaptive opacity, floating enabled, thickness 40, and represented
+widget configuration/order; it also checks a vertical panel. Other accepted
+enum values are planner-tested but not all runtime-round-tripped. This is not a
+guarantee of identical appearance or complete restoration of unrepresented
+settings.
 
 Run tests with:
 

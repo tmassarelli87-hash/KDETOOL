@@ -77,7 +77,9 @@ with open(root / "desktop.log", "w+") as log:
                 pass
             time.sleep(1)
         if not ready:
-            raise RuntimeError("isolated plasmashell did not start")
+            log.flush()
+            details = Path(log.name).read_text(encoding="utf-8", errors="replace")[-4000:]
+            raise RuntimeError("isolated plasmashell did not start: " + details)
         base = ["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript"]
         probe = subprocess.run(base + [
             'var g=screenGeometry(0); print("P2S2_GEOM:"+JSON.stringify({w:g.width,h:g.height}));'

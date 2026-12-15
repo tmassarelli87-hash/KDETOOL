@@ -10,10 +10,11 @@ from unittest.mock import Mock, patch
 from p2s2.preflight import PreflightError, inspect_live_screen, inspect_plasma_service
 
 
-def response(*, state="active", pid="123", group="/user.slice/plasma", kill="control-group"):
+def response(*, state="active", pid="123", group="/user.slice/plasma", kill="control-group",
+             restart="on-failure"):
     return subprocess.CompletedProcess([], 0, (
         f"LoadState=loaded\nActiveState={state}\nMainPID={pid}\n"
-        f"ControlGroup={group}\nKillMode={kill}\nRestart=on-failure\n"
+        f"ControlGroup={group}\nKillMode={kill}\nRestart={restart}\n"
     ), "")
 
 
@@ -63,6 +64,7 @@ class PreflightTests(unittest.TestCase):
         run.return_value = response()
         result = inspect_plasma_service(cgroup_root=self.root)
         self.assertEqual(result["other_processes_in_service"], 2)
+        self.assertEqual(result["other_process_pids"], [456, 789])
         self.assertIn("terminate other processes", result["warnings"][0])
         self.assertFalse(result["safe_to_restore"])
         self.assertEqual(run.call_count, 1)
@@ -73,7 +75,18 @@ class PreflightTests(unittest.TestCase):
         run.return_value = response(state="inactive", pid="0", group="")
         result = inspect_plasma_service(cgroup_root=self.root)
         self.assertIsNone(result["other_processes_in_service"])
+        self.assertIsNone(result["other_process_pids"])
         self.assertFalse(result["safe_to_restore"])
+
+    @patch("p2s2.preflight.subprocess.run")
+    def test_warns_when_systemd_can_restart_plasma(self, run):
+        for policy, expected in (("on-failure", True), ("no", False)):
+            with self.subTest(policy=policy):
+                run.return_value = response(restart=policy)
+                result = inspect_plasma_service(cgroup_root=self.root)
+                restart_warnings = [warning for warning in result["warnings"]
+                                    if "restart policy" in warning]
+                self.assertEqual(bool(restart_warnings), expected)
 
     @patch("p2s2.preflight.subprocess.run")
     def test_refuses_unavailable_or_changed_service_state(self, run):
